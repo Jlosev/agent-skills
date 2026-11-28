@@ -50,13 +50,24 @@ metadata:
 MARKDOWN
   bash "$lint" "$tmp/description.md" > "$tmp/stdout"
   if ! grep -q '^colon_in_description: yes$' "$tmp/stdout" ||
-     ! grep -q '^description_chars: 30 ' "$tmp/stdout"; then
+     ! grep -q '^description_chars: N/A$' "$tmp/stdout"; then
     printf 'Unexpected description metrics for block header %s\n' "$block_header" >&2
     exit 1
   fi
 done
 
+for scalar_form in multiline comment; do
+  if [[ "$scalar_form" == multiline ]]; then
+    printf '%s\n' '---' 'description: "First line' '  Later: value."' '---' > "$tmp/description.md"
+  else
+    printf '%s\n' '---' 'description: First paragraph # Note: reviewers only' '---' > "$tmp/description.md"
+  fi
+  bash "$lint" "$tmp/description.md" > "$tmp/stdout"
+  grep -q '^colon_in_description: N/A$' "$tmp/stdout"
+  grep -q '^description_chars: N/A$' "$tmp/stdout"
+done
+
 bash "$lint" "$target" > "$tmp/stdout"
 grep -q '^lines: [0-9]' "$tmp/stdout"
 grep -q '^description_chars: [0-9]' "$tmp/stdout"
-printf '%s\n' 'Passed: missing input, missing helper, invalid UTF-8, grep error, folded description, and valid input outside skills/'
+printf '%s\n' 'Passed: missing input, missing helper, invalid UTF-8, grep error, YAML descriptions, and valid input outside skills/'
