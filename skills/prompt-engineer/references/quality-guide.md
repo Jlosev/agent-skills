@@ -1,6 +1,6 @@
 ---
 created: 2026-09-03
-updated: 2026-11-24
+updated: 2026-11-28
 ---
 
 # System Prompt Quality Guide
@@ -24,7 +24,7 @@ Rules for Rules + Anthropic skill-creator + publication DoD
 | 7 | Scope clarity | in / out / fallback |
 | 8 | Progressive disclosure | в контексте текущий шаг; условное или ≥30 строк → файл; короткий всегда-нужный шаг остаётся в теле |
 | 9 | One delimiter | Markdown XOR XML |
-| 10 | Deterministic Offloading | Если есть жёсткая последовательность команд (CLI, парсинг), вынеси её в bash/python скрипт в `scripts/`. Не заставляй модель оркестрировать рутинные вызовы. |
+| 10 | Deterministic Offloading | Повторяемую работу с полностью заданными правилами выполняет готовый скрипт. См. проверку ниже. |
 
 ## Compression
 
@@ -35,7 +35,12 @@ Rules for Rules + Anthropic skill-creator + publication DoD
 | prose lists | bullets/tables |
 | passive voice | imperative |
 | ALL CAPS | `**bold**` |
-| цепочка 3+ shell-вызовов в Алгоритме | скрипт `scripts/script.sh` и один вызов |
+
+## Deterministic Offloading
+
+1. Разбери действия, описанные и прозой, и командами. Если правила операций и переходов полностью заданы, укажи, какой повторяемый блок стоит выполнять готовым скриптом из `scripts/`. Критерий действует и для одного шага. Входные данные могут менять результат и выбор ветки. Условие перехода должно быть задано явно.
+2. Если выбор действия требует интерпретации контекста или цели пользователя, оставь этот выбор агенту. Для смешанного шага предложи вынести только фиксированную обработку. Готовая команда, которая уже выполняет весь блок, подходит без обёртки.
+3. В находке укажи этап и фиксированные правила, предложи команду с аргументами, формат результата, сигнал ошибки и способ использования результата агентом. Скрипт готовят и проверяют до запуска навыка. При выполнении агент передаёт данные, вызывает готовый файл и использует его вывод. Проверка скрипта подтверждает одинаковый результат на одинаковых входных данных и настройках.
 
 ## Evidence boundary
 
@@ -191,7 +196,7 @@ Example: a rule routes ordinary questions to a secondary channel when the user i
 | One-question-per-turn (conversational) | major (diag/discovery) | не батчить forcing-вопросы; pipeline batch AskQuestion – OK |
 | Commit one path | major (design/strategy) | один выбранный путь и допущение в одной строке. Второй путь – только если он меняет артефакт и выбор ещё не сделан. Список без выбора = major (хедж) |
 | Behavioral exemplars | minor | BAD/GOOD или anti-sycophancy на ключевых развилках (не обязательно для pipeline) |
-| Mechanical DoD where possible | major | жёсткие CLI-цепочки → `scripts/` + exit-code gate (Principle 10; связать с failure modes) |
+| Mechanical DoD where possible | major | Проверки готовности с фиксированными правилами → готовая проверяющая команда или скрипт. Укажи критерий успеха и действие агента при ошибке. |
 
 ---
 
@@ -205,7 +210,7 @@ Example: a rule routes ordinary questions to a secondary channel when the user i
 | «одним словом» / «as few words as possible» на скилл, протокол, план, заметку | краткость – про решение в чате, не про сжатие процедуры |
 | триггер краткости на другом языке, чем тело | язык триггера = язык инструкции |
 | список подходов без выбора | один путь + допущение в одной строке |
-| LLM-оркестрация рутины | заменить 3+ команды на вызов скрипта из `scripts/` |
+| Агент вручную выполняет процедуру с фиксированными правилами или заново пишет для неё код | Вызов готового скрипта с данными и использование результата. См. Deterministic Offloading. |
 | negatives in body | positive rewrite |
 | mixed delimiters | one format |
 | MUST scattered | consolidate Constraints |
