@@ -58,7 +58,7 @@ Gate перед публикацией скилла. Severity: critical = бло
 
 | Критерий | Sev | Check |
 |----------|-----|-------|
-| `name` kebab-case `^[a-z0-9][a-z0-9_-]{0,63}$` | critical | = имя директории |
+| `name` kebab-case `^[a-z0-9][a-z0-9_-]{0,63}$` | critical | Проверь синтаксис и совпадение с именем каталога пакета. У отдельной копии без подтверждённого каталога пакета проверь синтаксис и пометь совпадение как `Unverified`. |
 | `metadata.scope/author/version` | major | блок `metadata:`; `scope: public` для кросс-доменных скиллов, default `repo` – только с доступом к source-репо |
 | `metadata.team` | minor | Prod |
 | контекст ≥30 строк → `references/` | major | |
@@ -138,7 +138,7 @@ Weights below are a local heuristic for the lint report.
 
 ## Checklist by Type
 
-Применяй секцию по типу файла **после** Publication DoD.
+Применяй секцию по типу файла. Для SKILL.md она дополняет Publication DoD.
 
 ### SKILL.md (дополнительно к DoD)
 
