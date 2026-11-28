@@ -7,7 +7,7 @@ description: >
 metadata:
   scope: public
   author: eplosev
-  version: "1.3.0"
+  version: "1.3.1"
   tags: "skill-dev,prompt-engineering,lint"
 created: 2026-09-03
 updated: 2026-11-28
@@ -92,12 +92,22 @@ Also: compression, anti-patterns table, token estimate (words×1.3), extraction 
 Score band: 0 critical + ≤2 major → likely 70–85; else likely <60.
 
 ### Anti-patterns | What is good | **Grade:** A/B/C/D
-A=0 critical ≤1 major | B=0 critical ≤3 major | C=1+ critical
 ```
+
+Count each finding once, even if it appears in several sections.
+
+| Grade | Critical | Major |
+| --- | --- | --- |
+| A | 0 | 0–1 |
+| B | 0 | 2–3 |
+| C | 0 | ≥4 |
+| D | ≥1 | any |
 
 ### Step 4: Apply
 
-Спроси «Apply? (all / selected / no)». Если нет AskQuestion, тот же вопрос текстом в чат. Правки – точный текст замены.
+- Если пользователь запросил только ревью, отказался от правок или правок нет, переходи к шагу 5.
+- Если пользователь уже попросил применить правки, после отчёта внеси согласованные точные замены в указанном объёме.
+- Если решение о правках ещё не принято, спроси «Apply? (all / selected / no)». Если нет AskQuestion, задай вопрос в чате. Применяй правки после ответа в согласованном объёме.
 
 ### Step 5: Post-run
 
@@ -114,19 +124,19 @@ If lint found ≥1 major on the quality criteria – propose 1 concrete improvem
 - description: internals instead of triggers → «Use when… Triggers lint, review prompt…»
 - body: no ## Example → add a section with input/result
 ### Quality
-| clarity ❌ | examples ❌ | preconditions ❌ | … |
-**Grade:** C
+| clarity ❌ | examples ❌ | … |
+**Grade:** B
 Apply fixes? (all / selected / no)
 ```
 
-**In:** «lint agent .agents/agents/cf-publisher.md»
+**In:** «lint agent .agents/agents/cf-publisher.md, только отчёт»
 
 ```
 ## Prompt Engineer: cf-publisher.md
 **Type:** Agent | **Size:** ~200 tok | **DoD:** Fail
 ### Major
 - description: нет when to delegate → «Use when the parent must publish a Confluence page»
-**Grade:** C
+**Grade:** A
 ```
 
 ## Hard Stop Rules
@@ -134,14 +144,13 @@ Apply fixes? (all / selected / no)
 - If invoked from a factory pipeline: run only as a Task from the orchestrator; the parent does not lint inline.
 - Report **before** edits
 - CLAUDE.md – warn before apply (project-shared)
-- Do not change meaning; do not add new content
+- Preserve the target's intended behavior. Limit replacements and additions to the corrections the user approved.
 - `:` in description – critical
 
 ## Definition of Done
 
 - Report with severity + DoD checklist + quality table (SKILL.md) + grade shown
-- User answered the apply prompt
-- Applied fixes = exact text replacements
+- Apply decision followed. For review-only, the report completes the request. For approved edits, exact replacements were applied within scope.
 - Post-run Gardener note if ≥1 major on quality criteria
 
 ## Check commands
