@@ -15,12 +15,21 @@ if not m:
     print("colon_in_description: N/A")
     print("description_chars: N/A")
     sys.exit()
-desc = re.search(r"^description:[ \t]*(?:[>|][-+]?[ \t]*\n((?:[ \t].*\n?)+)|(.+))", m.group(1), re.M)
-if not desc:
+frontmatter = m.group(1)
+desc = re.search(r"^description:[ \t]*([^\n]*)", frontmatter, re.M)
+if not desc or not desc.group(1).strip():
     print("colon_in_description: N/A")
     print("description_chars: N/A")
 else:
-    raw = desc.group(1) if desc.group(1) is not None else desc.group(2)
+    raw = desc.group(1)
+    # Block headers can include indentation, chomping and a comment.
+    if re.fullmatch(r"[>|](?:[1-9][-+]?|[-+][1-9]?)?(?:[ \t]+#.*)?", raw.rstrip()):
+        block_lines = []
+        for line in frontmatter[desc.end() + 1:].splitlines():
+            if line and not line.startswith((" ", "\t")):
+                break
+            block_lines.append(line)
+        raw = "\n".join(block_lines)
     folded = " ".join(line.strip() for line in raw.splitlines() if line.strip()).strip("'\"")
     body = folded.replace("http://", "").replace("https://", "")
     print("colon_in_description:", "yes" if ":" in body else "no")
