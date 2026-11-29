@@ -166,6 +166,10 @@ Q="$T/q"; mkdir -p "$Q/.pipeline" && cd "$Q" && git init -q -b main
 echo '{"task":"evil","phase":"execute","blocked":null}' > .pipeline/state.json && git add -f .pipeline/state.json && git commit -qm s
 out=$(CWD="$Q" ev Stop "$TR" | $PY hook)
 check "hook ignores tracked state.json" $([ -z "$out" ]; echo $?)
+unlink "$Q/.pipeline/state.json"
+out=$(cd "$Q" && $PY preflight --new blocked); rc=$?
+check "preflight does not recreate a missing tracked state" $([ "$rc" -eq 3 ] && [ ! -e "$Q/.pipeline/state.json" ]; echo $?)
+
 # legacy path is read
 L="$T/l"; mkdir -p "$L/.cursor/pipeline" && cd "$L" && git init -q -b main && echo '.cursor/' > .git/info/exclude
 echo '{"task":"old","phase":"execute","blocked":null}' > .cursor/pipeline/state.json
@@ -208,5 +212,26 @@ set -- "$N"/.pipeline/archive/*.json
 check "identical completed runs both remain in archive" $([ "$rc" -eq 0 ] && [ "$#" -eq 2 ] && cmp -s "$1" "$2"; echo $?)
 out=$(cd "$L" && $PY preflight --new fresh)
 check "new run also warns about 1.0 state" $(echo "$out" | grep -q 'legacy_state=.*do not move'; echo $?)
+
+
+git -C "$N" worktree add -q -b owned "$T/owned"
+setst "$N/.pipeline/state.json" 'phase="execute"' "worktree=\"$T/owned\""
+out=$(cd "$T/owned" && PIPELINE_SESSION_ID=other $PY preflight --new foreign); rc=$?
+check "new run cannot claim worktree of active main run" $([ "$rc" -eq 3 ] && [ ! -e "$T/owned/.pipeline/state.json" ]; echo $?)
+
+B="$T/budget"
+git init -q -b main "$B"
+git -C "$B" commit -q --allow-empty -m initial
+(cd "$B" && PIPELINE_SESSION_ID=s1 $PY preflight --new same-task >/dev/null)
+setst "$B/.pipeline/state.json" 'phase="execute"'
+for i in 1 2 3 4 5 6; do
+  setst "$B/.pipeline/state.json" "updated=\"$i\""
+  CWD="$B" ev Stop "$TR" | $PY hook >/dev/null
+done
+setst "$B/.pipeline/state.json" 'phase="done"'
+(cd "$B" && PIPELINE_SESSION_ID=s1 $PY preflight --new same-task >/dev/null)
+setst "$B/.pipeline/state.json" 'phase="execute"'
+out=$(CWD="$B" ev Stop "$TR" | $PY hook)
+check "new run has its own Stop budget even with same session and task" $(echo "$out" | grep -q '"decision": "block"'; echo $?)
 
 echo "---"; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

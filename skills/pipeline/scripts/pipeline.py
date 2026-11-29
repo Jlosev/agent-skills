@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 STATE_DIR = ".pipeline"
 LEGACY_STATE = os.path.join(".cursor", "pipeline", "state.json")
@@ -98,13 +99,15 @@ def verify_candidates(root):
 
 def publish_new_state(candidate, state_path, top):
     """Reserve a free path, or archive a finished run before replacing it."""
+    if is_tracked(top, state_path):
+        return False
     try:
         os.link(candidate, state_path)
         return True
     except FileExistsError:
         pass
 
-    if is_tracked(top, state_path) or os.path.islink(state_path):
+    if os.path.islink(state_path):
         return False
     try:
         import fcntl
@@ -160,6 +163,18 @@ def preflight(cwd, new_task=None):
         _, state_path, _ = find_state(cwd)
     else:
         state_path = os.path.join(top, STATE_DIR, "state.json")
+        if top != root:
+            parent, parent_path, _ = find_state(root)
+            if not isinstance(parent, dict) and os.path.exists(parent_path) and not is_tracked(root, parent_path):
+                print(f"BLOCKED unreadable parent state: {parent_path} → retry after its update")
+                return 3
+            if isinstance(parent, dict) and parent.get("phase") != "done":
+                worktree = parent.get("worktree")
+                if isinstance(worktree, str) and worktree and (
+                    os.path.realpath(os.path.join(root, worktree)) == os.path.realpath(top)
+                ):
+                    print(f"BLOCKED checkout belongs to the run in {parent_path} → use a separate worktree")
+                    return 3
     d = os.path.dirname(state_path)
     try:
         os.makedirs(d, exist_ok=True)
@@ -171,14 +186,15 @@ def preflight(cwd, new_task=None):
             if new_task is not None:
                 candidate = os.path.join(probe, "state.json")
                 with open(candidate, "w", encoding="utf-8") as initial:
-                    json.dump({"task": new_task, "session": sid, "phase": "preflight"}, initial)
+                    json.dump({"task": new_task, "run_id": uuid.uuid4().hex,
+                               "session": sid, "phase": "preflight"}, initial)
                 if not publish_new_state(candidate, state_path, top):
                     print(f"BLOCKED existing state: {state_path} → inspect its task and phase; "
                           "resume that run or retry --new in a separate worktree")
                     return 3
         ok.append(f"state_dir={d}")
     except OSError as e:
-        blocked.append(f"cannot write {d}: {e.strerror} → allow writes to the project dir (/sandbox or permission prompt)")
+        blocked.append(f"cannot write {d}: {e.strerror} → use an authorized writable checkout")
 
     legacy = os.path.join(root, LEGACY_STATE)
     if os.path.exists(legacy) and (new_task is not None or not os.path.exists(state_path)):
@@ -408,8 +424,9 @@ def hook(raw):
     g = guards.get(sid, {})
     head = git(["rev-parse", "HEAD"], cwd)
     mark = [st.get("updated"), head]
-    if g.get("phase") != phase:
-        g = {"phase": phase, "in_phase": 0, "noprog": 0, "mark": None}
+    run_id = st.get("run_id")
+    if g.get("phase") != phase or g.get("run_id") != run_id:
+        g = {"phase": phase, "run_id": run_id, "in_phase": 0, "noprog": 0, "mark": None}
     g["noprog"] = g["noprog"] + 1 if g.get("mark") == mark else 1
     g["in_phase"] += 1
     g["mark"], g["at"] = mark, int(time.time())
