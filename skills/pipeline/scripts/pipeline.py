@@ -165,10 +165,19 @@ def preflight(cwd, new_task=None):
         state_path = os.path.join(top, STATE_DIR, "state.json")
         if top != root:
             parent, parent_path, _ = find_state(root)
-            if not isinstance(parent, dict) and os.path.exists(parent_path) and not is_tracked(root, parent_path):
-                print(f"BLOCKED unreadable parent state: {parent_path} → retry after its update")
-                return 3
-            if isinstance(parent, dict) and parent.get("phase") != "done":
+            if not isinstance(parent, dict):
+                try:
+                    os.stat(parent_path)
+                except FileNotFoundError:
+                    unreadable = False
+                except OSError:
+                    unreadable = True
+                else:
+                    unreadable = not is_tracked(root, parent_path)
+                if unreadable:
+                    print(f"BLOCKED unreadable parent state: {parent_path} → check the file and its access")
+                    return 3
+            elif parent.get("phase") != "done":
                 worktree = parent.get("worktree")
                 if isinstance(worktree, str) and worktree and (
                     os.path.realpath(os.path.join(root, worktree)) == os.path.realpath(top)

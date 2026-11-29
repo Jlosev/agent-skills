@@ -218,6 +218,12 @@ git -C "$N" worktree add -q -b owned "$T/owned"
 setst "$N/.pipeline/state.json" 'phase="execute"' "worktree=\"$T/owned\""
 out=$(cd "$T/owned" && PIPELINE_SESSION_ID=other $PY preflight --new foreign); rc=$?
 check "new run cannot claim worktree of active main run" $([ "$rc" -eq 3 ] && [ ! -e "$T/owned/.pipeline/state.json" ]; echo $?)
+git -C "$N" worktree add -q -b private-parent "$T/private-parent"
+chmod 000 "$N/.pipeline"
+out=$(cd "$T/private-parent" && PIPELINE_SESSION_ID=other $PY preflight --new foreign); rc=$?
+chmod 700 "$N/.pipeline"
+check "unreadable parent directory blocks a new worktree run" $([ "$rc" -eq 3 ] && [ ! -e "$T/private-parent/.pipeline/state.json" ]; echo $?)
+
 
 B="$T/budget"
 git init -q -b main "$B"
