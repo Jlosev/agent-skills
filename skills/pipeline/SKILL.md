@@ -176,7 +176,7 @@ Review просит правки плана → правь план, не код
 1. `verify.cmd` целиком в worktree; гейты в `verify.gates`: `passed | failed | blocked | not_run: причина`. `ci` не запустился – это `blocked`, не `not_run`.
 2. `verify.runtime` задан → проверка сценария в работающем продукте, evidence (trace, скриншот с assertion) – путь в state. Нет способа запустить – `not_run: причина`; тогда PR только draft и строка в отчёте.
 3. `TOOLS diff-guard` (сам находит worktree прогона) → каждая `FINDING` закрыта: правка, или ruling с обоснованием (намеренная смена контракта, правка CI по задаче). `DIFF_SHA` → `verify.diff_sha`.
-4. Финальное ревью кода (из SDD или `requesting-code-review`): ревьюер получает план, diff, вывод verify и diff-guard. Выводы и самооценку исполнителя не передавай.
+4. Финальное ревью кода (из SDD или `requesting-code-review`): ревьюер получает план, diff, вывод verify и diff-guard. Выводы и самооценку исполнителя не передавай. Если скилла или ревьюера нет, сверь diff с планом, защитой от ошибок и результатами проверок.
 
 `failed` → назад в execute с логом падения; тот же отпечаток падения 3 раза → `blocked`. Падение, которое есть в `verify.baseline` и вне задачи, – `failed: pre-existing`, его не чини и не прячь: строка в отчёте. Всё `passed`, `pre-existing` или обоснованный `not_run` → `phase: finish`.
 
@@ -186,8 +186,8 @@ Review просит правки плана → правь план, не код
 
 1. `git fetch` и rebase на `base`. Ветка уже запушена (`upstream` есть) или `AGENTS.md` велит merge – merge `base` в ветку: force push не нужен. Конфликт решай сам; не решается без угадывания → `blocked`.
 2. После обновления снова `verify.cmd` и `TOOLS diff-guard`, новый `verify.diff_sha`. Перед PR `TOOLS diff-guard --expect-sha <verify.diff_sha>` = 0: код после проверки не менялся.
-3. `finishing-a-development-branch` (`~/.agents/skills/finishing-a-development-branch/SKILL.md`). Push и PR – как разрешает `AGENTS.md` или пользователь; иначе ветка готова локально и это сказано в отчёте.
-4. `verification-before-completion` – свежий вывод команд.
+3. `finishing-a-development-branch` (`~/.agents/skills/finishing-a-development-branch/SKILL.md`). Если скилл недоступен, проверь чистоту ветки и её diff к базе, затем выполни разрешённый способ сдачи проекта. Push и PR – как разрешает `AGENTS.md` или пользователь; иначе ветка готова локально и это сказано в отчёте.
+4. `verification-before-completion`: если скилл недоступен, повтори `verify.cmd` и `TOOLS diff-guard`, сохрани вывод и сверь его с критериями приёмки.
 5. **Отчёт** (до 10 строк): что сделано, PR/ветка, гейты со статусами, всё `not_run` отдельной строкой, rulings с риском, вмешательства пользователя этого прогона. → `phase: done`.
 
 ## Definition of Done
