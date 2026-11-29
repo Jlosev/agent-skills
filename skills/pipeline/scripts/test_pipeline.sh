@@ -166,6 +166,10 @@ Q="$T/q"; mkdir -p "$Q/.pipeline" && cd "$Q" && git init -q -b main
 echo '{"task":"evil","phase":"execute","blocked":null}' > .pipeline/state.json && git add -f .pipeline/state.json && git commit -qm s
 out=$(CWD="$Q" ev Stop "$TR" | $PY hook)
 check "hook ignores tracked state.json" $([ -z "$out" ]; echo $?)
+unlink "$Q/.pipeline/state.json"
+out=$(cd "$Q" && $PY preflight --new blocked); rc=$?
+check "preflight does not recreate a missing tracked state" $([ "$rc" -eq 3 ] && [ ! -e "$Q/.pipeline/state.json" ]; echo $?)
+
 # legacy path is read
 L="$T/l"; mkdir -p "$L/.cursor/pipeline" && cd "$L" && git init -q -b main && echo '.cursor/' > .git/info/exclude
 echo '{"task":"old","phase":"execute","blocked":null}' > .cursor/pipeline/state.json
@@ -173,5 +177,67 @@ out=$(CWD="$L" ev Stop "$TR" | $PY hook)
 check "hook ignores legacy .cursor/pipeline state (live 1.0 run)" $([ -z "$out" ]; echo $?)
 out=$(cd "$L" && $PY preflight)
 check "preflight warns about legacy run, does not move it" $(echo "$out" | grep -q 'legacy_state=.*do not move' && [ -f "$L/.cursor/pipeline/state.json" ]; echo $?)
+
+# Parallel tasks may start from the same checkout before either writes a phase.
+N="$T/new"; git init -q -b main "$N"
+git -C "$N" commit -q --allow-empty -m initial
+git -C "$N" worktree add -q -b second "$T/second"
+(cd "$N" && PIPELINE_SESSION_ID=one $PY preflight --new first > "$T/start-one") & first=$!
+(cd "$N" && PIPELINE_SESSION_ID=two $PY preflight --new second > "$T/start-two") & second=$!
+wait "$first"; a=$?
+wait "$second"; b=$?
+check "concurrent new runs in one checkout → one claim, one busy" $({ [ "$a:$b" = "0:3" ] || [ "$a:$b" = "3:0" ]; }; echo $?)
+if [ -f "$N/.pipeline/state.json" ]; then
+  cp "$N/.pipeline/state.json" "$T/claimed"
+fi
+out=$(cd "$T/second" && PIPELINE_SESSION_ID=other $PY preflight --new parallel); rc=$?
+check "parallel worktree gets its own state" $([ "$rc" -eq 0 ] && python3 -I -c 'import json, sys; s=json.load(open(sys.argv[1])); assert (s["task"],s["session"],s["phase"])==("parallel","other","preflight")' "$T/second/.pipeline/state.json" 2>/dev/null; echo $?)
+check "worktree start preserves first run" $(cmp -s "$T/claimed" "$N/.pipeline/state.json"; echo $?)
+out=$(cd "$T/second" && $PY preflight)
+check "ordinary preflight locates its existing local state" $(echo "$out" | grep -Fqx "OK state_dir=$T/second/.pipeline"; echo $?)
+
+setst "$N/.pipeline/state.json" 'phase="done"'
+cp "$N/.pipeline/state.json" "$T/finished"
+(cd "$N" && PIPELINE_SESSION_ID=three $PY preflight --new third > "$T/roll-one") & first=$!
+(cd "$N" && PIPELINE_SESSION_ID=four $PY preflight --new fourth > "$T/roll-two") & second=$!
+wait "$first"; a=$?
+wait "$second"; b=$?
+check "concurrent restart after done → one new owner" $({ [ "$a:$b" = "0:3" ] || [ "$a:$b" = "3:0" ]; }; echo $?)
+set -- "$N"/.pipeline/archive/*.json
+check "completed state archived once without changing its contents" $([ "$#" -eq 1 ] && cmp -s "$1" "$T/finished"; echo $?)
+# Identical completed payloads can come from distinct, unbound harness runs.
+cp "$T/finished" "$N/.pipeline/state.json"
+out=$(cd "$N" && $PY preflight --new last); rc=$?
+set -- "$N"/.pipeline/archive/*.json
+check "identical completed runs both remain in archive" $([ "$rc" -eq 0 ] && [ "$#" -eq 2 ] && cmp -s "$1" "$2"; echo $?)
+out=$(cd "$L" && $PY preflight --new fresh)
+check "new run also warns about 1.0 state" $(echo "$out" | grep -q 'legacy_state=.*do not move'; echo $?)
+
+
+git -C "$N" worktree add -q -b owned "$T/owned"
+setst "$N/.pipeline/state.json" 'phase="execute"' "worktree=\"$T/owned\""
+out=$(cd "$T/owned" && PIPELINE_SESSION_ID=other $PY preflight --new foreign); rc=$?
+check "new run cannot claim worktree of active main run" $([ "$rc" -eq 3 ] && [ ! -e "$T/owned/.pipeline/state.json" ]; echo $?)
+git -C "$N" worktree add -q -b private-parent "$T/private-parent"
+chmod 000 "$N/.pipeline"
+out=$(cd "$T/private-parent" && PIPELINE_SESSION_ID=other $PY preflight --new foreign); rc=$?
+chmod 700 "$N/.pipeline"
+check "unreadable parent directory blocks a new worktree run" $([ "$rc" -eq 3 ] && [ ! -e "$T/private-parent/.pipeline/state.json" ]; echo $?)
+
+
+B="$T/budget"
+git init -q -b main "$B"
+git -C "$B" commit -q --allow-empty -m initial
+(cd "$B" && PIPELINE_SESSION_ID=s1 $PY preflight --new same-task >/dev/null)
+setst "$B/.pipeline/state.json" 'phase="execute"'
+for i in 1 2 3 4 5 6; do
+  setst "$B/.pipeline/state.json" "updated=\"$i\""
+  CWD="$B" ev Stop "$TR" | $PY hook >/dev/null
+done
+setst "$B/.pipeline/state.json" 'phase="done"'
+(cd "$B" && PIPELINE_SESSION_ID=s1 $PY preflight --new same-task >/dev/null)
+setst "$B/.pipeline/state.json" 'phase="execute"'
+out=$(CWD="$B" ev Stop "$TR" | $PY hook)
+check "new run has its own Stop budget even with same session and task" $(echo "$out" | grep -q '"decision": "block"'; echo $?)
 
 echo "---"; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

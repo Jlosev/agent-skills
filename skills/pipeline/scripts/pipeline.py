@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic helpers for the /pipeline skill.
 
-  pipeline.py preflight                    check workspace, create .pipeline/, list verify candidates
+  pipeline.py preflight [--new TASK]       check workspace; --new reserves state in this checkout
   pipeline.py diff-guard [BASE] [--expect-sha SHA]
                                            out-of-scope files, weakened checks, diff fingerprint
   pipeline.py hook                         Stop hook (JSON on stdin)
@@ -16,7 +16,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import uuid
 
 STATE_DIR = ".pipeline"
 LEGACY_STATE = os.path.join(".cursor", "pipeline", "state.json")
@@ -95,7 +97,53 @@ def verify_candidates(root):
     return out
 
 
-def preflight(cwd):
+def publish_new_state(candidate, state_path, top):
+    """Reserve a free path, or archive a finished run before replacing it."""
+    if is_tracked(top, state_path):
+        return False
+    try:
+        os.link(candidate, state_path)
+        return True
+    except FileExistsError:
+        pass
+
+    if os.path.islink(state_path):
+        return False
+    try:
+        import fcntl
+    except ImportError:
+        return False  # no safe in-place rollover on this platform; use another worktree
+
+    with open(state_path, "rb") as previous:
+        fcntl.flock(previous, fcntl.LOCK_EX)
+        original = os.fstat(previous.fileno())
+        if not os.path.samestat(original, os.lstat(state_path)):
+            return False  # another starter replaced the state while this process waited
+        raw = previous.read()
+        try:
+            state = json.loads(raw)
+        except (UnicodeError, ValueError):
+            return False
+        if not isinstance(state, dict) or state.get("phase") != "done":
+            return False
+
+        name = SLUG.sub("-", str(state.get("task") or "run"))[:60]
+        digest = hashlib.sha256(raw).hexdigest()[:16]
+        archive = os.path.join(os.path.dirname(state_path), "archive")
+        os.makedirs(archive, exist_ok=True)
+        saved = os.path.join(archive, f"state-{name}-{original.st_ino:x}-{digest}.json")
+        try:
+            os.link(state_path, saved)
+        except FileExistsError:
+            # A restart can see the backup already linked before a previous interruption.
+            if not os.path.samefile(state_path, saved):
+                raise FileExistsError(f"archive path already occupied: {saved}")
+        os.replace(candidate, state_path)
+        print(f"OK archived_state={saved}")
+        return True
+
+
+def preflight(cwd, new_task=None):
     blocked, ok = [], []
     top = toplevel(cwd)
     if not top:
@@ -110,23 +158,55 @@ def preflight(cwd):
            or os.environ.get("CODEX_THREAD_ID"))
     ok.append(f"session={sid or 'unknown'} (write the id or null to state.session)")
 
-    d = os.path.join(root, STATE_DIR)
+    # New tasks own this checkout. Existing 1.1 runs may still live in main.
+    if new_task is None:
+        _, state_path, _ = find_state(cwd)
+    else:
+        state_path = os.path.join(top, STATE_DIR, "state.json")
+        if top != root:
+            parent, parent_path, _ = find_state(root)
+            if not isinstance(parent, dict):
+                try:
+                    os.stat(parent_path)
+                except FileNotFoundError:
+                    unreadable = False
+                except OSError:
+                    unreadable = True
+                else:
+                    unreadable = not is_tracked(root, parent_path)
+                if unreadable:
+                    print(f"BLOCKED unreadable parent state: {parent_path} → check the file and its access")
+                    return 3
+            elif parent.get("phase") != "done":
+                worktree = parent.get("worktree")
+                if isinstance(worktree, str) and worktree and (
+                    os.path.realpath(os.path.join(root, worktree)) == os.path.realpath(top)
+                ):
+                    print(f"BLOCKED checkout belongs to the run in {parent_path} → use a separate worktree")
+                    return 3
+    d = os.path.dirname(state_path)
     try:
         os.makedirs(d, exist_ok=True)
         gi = os.path.join(d, ".gitignore")
         if not os.path.exists(gi):
             with open(gi, "w") as f:
                 f.write("*\n")
-        probe = os.path.join(d, ".probe")
-        with open(probe, "w") as f:
-            f.write("ok")
-        os.remove(probe)
+        with tempfile.TemporaryDirectory(dir=d) as probe:
+            if new_task is not None:
+                candidate = os.path.join(probe, "state.json")
+                with open(candidate, "w", encoding="utf-8") as initial:
+                    json.dump({"task": new_task, "run_id": uuid.uuid4().hex,
+                               "session": sid, "phase": "preflight"}, initial)
+                if not publish_new_state(candidate, state_path, top):
+                    print(f"BLOCKED existing state: {state_path} → inspect its task and phase; "
+                          "resume that run or retry --new in a separate worktree")
+                    return 3
         ok.append(f"state_dir={d}")
     except OSError as e:
-        blocked.append(f"cannot write {d}: {e.strerror} → allow writes to the project dir (/sandbox or permission prompt)")
+        blocked.append(f"cannot write {d}: {e.strerror} → use an authorized writable checkout")
 
     legacy = os.path.join(root, LEGACY_STATE)
-    if os.path.exists(legacy) and not os.path.exists(os.path.join(d, "state.json")):
+    if os.path.exists(legacy) and (new_task is not None or not os.path.exists(state_path)):
         ok.append(f"legacy_state={legacy} (a /pipeline 1.0 run: do not move or resume it unless the user says so; new task → own worktree and state)")
 
     ok.append(f"branch={git(['rev-parse', '--abbrev-ref', 'HEAD'], top)}")
@@ -353,8 +433,9 @@ def hook(raw):
     g = guards.get(sid, {})
     head = git(["rev-parse", "HEAD"], cwd)
     mark = [st.get("updated"), head]
-    if g.get("phase") != phase:
-        g = {"phase": phase, "in_phase": 0, "noprog": 0, "mark": None}
+    run_id = st.get("run_id")
+    if g.get("phase") != phase or g.get("run_id") != run_id:
+        g = {"phase": phase, "run_id": run_id, "in_phase": 0, "noprog": 0, "mark": None}
     g["noprog"] = g["noprog"] + 1 if g.get("mark") == mark else 1
     g["in_phase"] += 1
     g["mark"], g["at"] = mark, int(time.time())
@@ -381,7 +462,12 @@ def main(argv):
         return 2
     cmd, rest = argv[1], argv[2:]
     if cmd == "preflight":
-        return preflight(os.getcwd())
+        if not rest:
+            return preflight(os.getcwd())
+        if len(rest) == 2 and rest[0] == "--new" and rest[1].strip():
+            return preflight(os.getcwd(), rest[1])
+        print("usage: pipeline.py preflight [--new TASK]", file=sys.stderr)
+        return 2
     if cmd == "diff-guard":
         expect = None
         if "--expect-sha" in rest:
