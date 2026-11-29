@@ -174,4 +174,39 @@ check "hook ignores legacy .cursor/pipeline state (live 1.0 run)" $([ -z "$out" 
 out=$(cd "$L" && $PY preflight)
 check "preflight warns about legacy run, does not move it" $(echo "$out" | grep -q 'legacy_state=.*do not move' && [ -f "$L/.cursor/pipeline/state.json" ]; echo $?)
 
+# Parallel tasks may start from the same checkout before either writes a phase.
+N="$T/new"; git init -q -b main "$N"
+git -C "$N" commit -q --allow-empty -m initial
+git -C "$N" worktree add -q -b second "$T/second"
+(cd "$N" && PIPELINE_SESSION_ID=one $PY preflight --new first > "$T/start-one") & first=$!
+(cd "$N" && PIPELINE_SESSION_ID=two $PY preflight --new second > "$T/start-two") & second=$!
+wait "$first"; a=$?
+wait "$second"; b=$?
+check "concurrent new runs in one checkout → one claim, one busy" $({ [ "$a:$b" = "0:3" ] || [ "$a:$b" = "3:0" ]; }; echo $?)
+if [ -f "$N/.pipeline/state.json" ]; then
+  cp "$N/.pipeline/state.json" "$T/claimed"
+fi
+out=$(cd "$T/second" && PIPELINE_SESSION_ID=other $PY preflight --new parallel); rc=$?
+check "parallel worktree gets its own state" $([ "$rc" -eq 0 ] && python3 -I -c 'import json, sys; s=json.load(open(sys.argv[1])); assert (s["task"],s["session"],s["phase"])==("parallel","other","preflight")' "$T/second/.pipeline/state.json" 2>/dev/null; echo $?)
+check "worktree start preserves first run" $(cmp -s "$T/claimed" "$N/.pipeline/state.json"; echo $?)
+out=$(cd "$T/second" && $PY preflight)
+check "ordinary preflight locates its existing local state" $(echo "$out" | grep -Fqx "OK state_dir=$T/second/.pipeline"; echo $?)
+
+setst "$N/.pipeline/state.json" 'phase="done"'
+cp "$N/.pipeline/state.json" "$T/finished"
+(cd "$N" && PIPELINE_SESSION_ID=three $PY preflight --new third > "$T/roll-one") & first=$!
+(cd "$N" && PIPELINE_SESSION_ID=four $PY preflight --new fourth > "$T/roll-two") & second=$!
+wait "$first"; a=$?
+wait "$second"; b=$?
+check "concurrent restart after done → one new owner" $({ [ "$a:$b" = "0:3" ] || [ "$a:$b" = "3:0" ]; }; echo $?)
+set -- "$N"/.pipeline/archive/*.json
+check "completed state archived once without changing its contents" $([ "$#" -eq 1 ] && cmp -s "$1" "$T/finished"; echo $?)
+# Identical completed payloads can come from distinct, unbound harness runs.
+cp "$T/finished" "$N/.pipeline/state.json"
+out=$(cd "$N" && $PY preflight --new last); rc=$?
+set -- "$N"/.pipeline/archive/*.json
+check "identical completed runs both remain in archive" $([ "$rc" -eq 0 ] && [ "$#" -eq 2 ] && cmp -s "$1" "$2"; echo $?)
+out=$(cd "$L" && $PY preflight --new fresh)
+check "new run also warns about 1.0 state" $(echo "$out" | grep -q 'legacy_state=.*do not move'; echo $?)
+
 echo "---"; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
