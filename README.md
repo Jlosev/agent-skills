@@ -29,7 +29,7 @@ Catalog: [skills.sh/jlosev/agent-skills](https://skills.sh/jlosev/agent-skills).
 | Skill | What it does |
 | --- | --- |
 | `human-doc-voice` | Any text a person will read. Cut slop, keep facts, edit the file in place and report |
-| `critic` | Manual adversarial review via an isolated Opus 5.5 subagent |
+| `critic` | Manual artifact review by independent critics whose roles fit the document |
 | `canvas-to-html` | Export a Cursor Canvas to static HTML |
 | `tool-market-scout` | Find an existing tool before building: own knowledge base first, then GitHub, npm, Homebrew, skills, MCP, SaaS; shortlist, or Buy / Build / Hybrid / Pilot / Defer when something is at stake |
 | `prompt-engineer` | Lint/review agent instruction files (SKILL.md, agent, CLAUDE.md, protocol); not scaffold or chat-prompt |

@@ -1,6 +1,6 @@
 ---
 created: 2026-07-08
-updated: 2026-09-04
+updated: 2026-12-01
 metadata:
   scope: public
   author: Jlosev
@@ -190,5 +190,5 @@ metadata:
 
 | Verdict | Условие |
 |---------|---------|
-| **REVISE** | ≥1 Critical **или** ≥3 Important **или** любой rubric score ≤ 2 |
+| **REVISE** | Хотя бы одно условие PASS не выполнено |
 | **PASS** | zero Critical, ≤2 Important, ≤2 Minor, все scores ≥ 4 |
