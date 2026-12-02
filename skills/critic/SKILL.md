@@ -7,10 +7,10 @@ description: >
 metadata:
   scope: public
   author: Jlosev
-  version: "2.2.0"
+  version: "2.3.0"
   tags: "{critic,orchestrator,review,research,planning}"
 created: 2026-07-08
-updated: 2026-12-01
+updated: 2026-12-02
 user-invocable: true
 ---
 
@@ -76,10 +76,17 @@ Use the harness's native isolated subagent tool. Start each critic with a fresh 
 ### Step 2: Assign roles, dispatch and combine reports
 
 1. Set the scope from the request. A whole document needs at least **three independent critics per round**. An explicitly focused check of a claim, section or edit can use one. Record the scope.
-2. Derive roles from the snapshot. Identify distinct ways the document could fail its purpose and assign each one a critic. For each role write its name, the question it must answer, and the relevant sections or claims. Across a whole-document review, cover whether the central claims and decision hold up, whether the reasoning flows across sections, and whether the intended reader can find, understand and act on the recommendation. Treat these as coverage checks. Choose role names and group the checks to fit the document. Add a role when a material question requires separate expertise or evidence. Record why each role is needed.
-3. Freeze the complete snapshot without its Artifact Review Log. Reuse an existing PASS only if the snapshot, original request and required coverage match. Give each critic the same request, scope, snapshot, supplied evidence and rubric, plus its assigned role and question. Fill the dispatch template, include the body of `agents/critic.md` and give the critic the resolved skill directory. If the critic cannot read the references, include their contents in the prompt. Keep peer reports and parent discussion out of every critic's context. With limited slots, dispatch in batches.
+2. Derive roles from the snapshot. Identify distinct ways the document could fail its purpose and assign each one a critic. For each role write its name, the question it must answer, and the relevant sections or claims. Across a whole-document review, cover whether the central claims and decision hold up, whether the reasoning flows across sections, and whether the intended reader can find, understand and act on the recommendation. Treat these as coverage checks. For a whole human-facing document meant to inform a decision or handoff, assign the intended reader to one of the existing roles and require **reader reconstruction** (§Reader reconstruction). Also use it for explicitly focused reader-comprehension reviews; other focused reviews are unchanged. Choose concrete roles and group the checks to fit the artifact. Add a role only when a material question requires separate expertise or evidence. Record why each role is needed.
+3. Freeze the complete snapshot without its Artifact Review Log. Reuse an existing PASS only if the snapshot, original request and required coverage match. Give each critic the same request, scope, snapshot, supplied evidence and rubric, plus its assigned role and question. For the reader role, deliver those common inputs only after its independently recorded first reading (§Reader reconstruction). Fill the dispatch template, include the body of `agents/critic.md` and give the critic the resolved skill directory. If the critic cannot read the references, include their contents in the prompt. Keep peer reports and parent discussion out of every critic's context. With limited slots, dispatch in batches.
 4. Collect one structured report per assignment. Match each report to its role, snapshot and distinct agent ID. A retry or follow-up to the same critic counts once. If a report is missing or unusable, retry its assignment with a fresh critic or mark the round incomplete. Wait for all reports before editing or issuing a verdict.
 5. Merge duplicate in-scope findings by location and cause. For a focused review, report incidental blockers separately. Include them in the verdict only if they invalidate the requested check. Resolve conflicting claims against the evidence and retain unresolved material objections. Apply the rubric gate to the merged findings and lowest supported dimension scores. One substantiated Critical is enough for REVISE. In the review log, record the snapshot identifier, scope, planned and completed roles, distinct agent IDs and actual model if known.
+
+### Reader reconstruction (conditional, one existing reviewer)
+
+1. Dispatch the reader in a fresh context with the **Stage A** block in `references/critic-dispatch-template.md`: full frozen artifact and neutral intended audience only. Do not disclose the original request, extracted goal, supporting evidence, suspected defects, peer reports, or author discussion. The reader reports its literal understanding before critique.
+2. Save its first-reading response unchanged. Send **Stage B** (the standard full dispatch, with the first-reading response) to the **same agent ID**. Ask it to compare independent understanding with the author's request and evaluate the discrepancy under the ordinary rubric. Keep the reconstruction in its full report; do not rewrite it after seeing the goal.
+3. Count both stages as one role and one structured report, not two critics. Stage A is not a verdict. If the reader cannot complete both stages with the same agent and frozen snapshot, retry with a fresh reader or mark reader coverage incomplete; do not treat a goal-aware review as an independent first reading.
+4. In the review log, record first-reading completion and any material mismatch between understood promises/actions and intended ones. No extra critic is required just for this step.
 
 ### Step 3: Apply criticism
 
@@ -122,7 +129,7 @@ Use the harness's native isolated subagent tool. Start each critic with a fresh 
 - [ ] Artifact fixed (file or full snapshot) with `{ARTIFACT_TYPE}`
 - [ ] Consent received (phrase, yes or project rule)
 - [ ] Distinct critics dispatched for each assigned role; actual coverage recorded
-- [ ] Structured report received for every assignment
+- [ ] Structured report received for every assignment; eligible reader role completed both stages on the same snapshot and agent ID
 - [ ] All Critical/Important handled (fixed, verified via environment, or closed via QN + user answer)
 - [ ] Residual Important needing user decision formatted as QN + Recommended; handoff only after answer or explicit ack
 - [ ] Review Log in the file or chat summary
@@ -141,6 +148,7 @@ Use the harness's native isolated subagent tool. Start each critic with a fresh 
 
 - A research memo deciding whether to extend an SMS pilot needs a statistician to test sample size and the extension threshold, a decision reviewer to trace the evidence to the recommendation, and an operations reader to check whether the owner can apply the criteria.
 - A migration plan needs a dependency reviewer to test sequencing, a recovery reviewer to test rollback triggers, and an on-call reader to check the handoff. Add a data-integrity critic if reconciliation requires a separate check.
+- A quota concept for analytics leaders uses an intended-reader role: before hearing the author’s intent, the reader explains what resource is available, what happens at capacity and what decision is requested. A monthly spend figure read as an exhaustible limit when the author intended a constant capacity guarantee becomes a concrete finding.
 - A request to verify only a revised success-rate claim needs one critic who checks the numerator, denominator and time window.
 
 **Result fragment:**
