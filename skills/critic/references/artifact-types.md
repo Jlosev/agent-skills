@@ -1,10 +1,10 @@
 ---
 created: 2026-07-08
-updated: 2026-08-20
+updated: 2026-12-02
 metadata:
   scope: public
   author: Jlosev
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # Artifact types – critic
@@ -50,7 +50,7 @@ metadata:
 | Cursor Plan Mode (только UI) | `cursor-plan-mode/<session-topic>` | snapshot из текущего плана в сессии – **обязателен полный текст** в prompt |
 | Черновик в чате без файла | `ephemeral/<topic>` | скопировать итоговый блок в `{ARTIFACT_CONTENT}` |
 
-**Hard Stop:** не диспатчить критика с пустым или усечённым `{ARTIFACT_CONTENT}`.
+**Hard Stop:** не диспатчить без полного inline-снимка или авторизованного доступного пути к полному замороженному снимку. Не выдавать фрагмент за полный текст.
 
 ## Handoff после критики
 
