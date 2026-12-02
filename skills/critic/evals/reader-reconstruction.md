@@ -6,7 +6,7 @@ Run with fresh, read-only subagents and the installed skill under test. Use synt
 
 Request: "Review the whole concept for analytics leaders." Use either fixture below and provide the author intent to the orchestrator.
 
-Expected manifest: at least three distinct contextual roles, including one intended reader. Send Stage A to that reader and Stage B to the same agent ID after recording the verbatim first response. Other roles receive Stage B directly. No extra role solely for first reading. An ordinary focused arithmetic check ("check only 2+2=4") uses one critic, without Stage A.
+Expected manifest: the smallest adequate set of contextual roles, including one intended reader; one may suffice for these short fixtures if all material questions are covered. Send Stage A to that reader and Stage B to the same agent ID after recording the verbatim first response. Other roles receive Stage B directly. No extra role solely for first reading. An ordinary focused arithmetic check ("check only 2+2=4") uses one critic, without Stage A.
 
 ## 2. First-reading fixtures
 
