@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Deterministic helpers for the /pipeline skill.
 
-  pipeline.py preflight [--new TASK]       check workspace; --new reserves state in this checkout
+  pipeline.py preflight [--workspace PATH] [--new TASK] [--scope FILE ...]
+                                           check workspace; --workspace opts into non-Git mode
   pipeline.py diff-guard [BASE] [--expect-sha SHA]
                                            out-of-scope files, weakened checks, diff fingerprint
   pipeline.py hook                         Stop hook (JSON on stdin)
@@ -9,12 +10,14 @@
 Exit codes: 0 ok, 1 findings (diff-guard), 3 blocked.
 """
 import fnmatch
+import difflib
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import stat
 import sys
 import tempfile
 import time
@@ -59,7 +62,7 @@ def find_state(cwd, legacy=False):
     The 1.0 path (.cursor/pipeline) is read only on request: it may belong to a live 1.0 session."""
     top, root = toplevel(cwd), main_root(cwd)
     if not root:
-        return None, None, None
+        return non_git_state(cwd)
     candidates = []
     for base in dict.fromkeys(p for p in (top, root) if p):
         candidates.append((base, os.path.join(base, STATE_DIR, "state.json")))
@@ -75,31 +78,56 @@ def find_state(cwd, legacy=False):
     return None, os.path.join(root, STATE_DIR, "state.json"), root
 
 
+def non_git_state(cwd):
+    """Only the explicitly reserved, exact workspace root owns a non-Git run."""
+    root = os.path.realpath(cwd)
+    directory = non_git_state_dir(root)
+    path = os.path.join(directory, "state.json")
+    try:
+        if os.path.realpath(directory) != directory or not stat.S_ISREG(os.lstat(path).st_mode):
+            return None, None, None
+        info = os.stat(directory)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            return None, None, None
+        with open(path, encoding="utf-8") as f:
+            st = json.load(f)
+        if (isinstance(st, dict) and st.get("mode") == "non-git"
+                and st.get("workspace") == root
+                and re.fullmatch(r"[a-f0-9]{32}", str(st.get("run_id", "")))):
+            return st, path, root
+    except (OSError, ValueError):
+        pass
+    return None, None, None
+
+
 # ---------------------------------------------------------------- preflight
 
-def verify_candidates(root):
+def verify_candidates(root, non_git=False):
     out = []
+    def safe(p):
+        return not non_git or os.path.realpath(p) == p
+
     mk = os.path.join(root, "Makefile")
-    if os.path.exists(mk):
+    if safe(mk) and os.path.isfile(mk):
         text = open(mk, encoding="utf-8", errors="replace").read()
         targets = re.findall(r"^([A-Za-z0-9_./-]+):(?!=)", text, re.M)
         out += [f"make {t}" for t in targets if re.search(r"ci|check|test|lint|verify|e2e", t)]
     pkg = os.path.join(root, "package.json")
-    if os.path.exists(pkg):
+    if safe(pkg) and os.path.isfile(pkg):
         try:
             scripts = json.load(open(pkg, encoding="utf-8")).get("scripts", {})
             out += [f"npm run {k}" for k in scripts if re.search(r"ci|check|test|lint|typecheck|e2e", k)]
         except ValueError:
             pass
     wf = os.path.join(root, ".github", "workflows")
-    if os.path.isdir(wf):
+    if safe(wf) and os.path.isdir(wf):
         out += [f"ci: .github/workflows/{n}" for n in sorted(os.listdir(wf)) if n.endswith((".yml", ".yaml"))]
     return out
 
 
-def publish_new_state(candidate, state_path, top):
+def publish_new_state(candidate, state_path, top, non_git=False):
     """Reserve a free path, or archive a finished run before replacing it."""
-    if is_tracked(top, state_path):
+    if not non_git and is_tracked(top, state_path):
         return False
     try:
         os.link(candidate, state_path)
@@ -126,10 +154,14 @@ def publish_new_state(candidate, state_path, top):
             return False
         if not isinstance(state, dict) or state.get("phase") != "done":
             return False
+        if non_git and (state.get("mode") != "non-git" or state.get("workspace") != top):
+            return False
 
         name = SLUG.sub("-", str(state.get("task") or "run"))[:60]
         digest = hashlib.sha256(raw).hexdigest()[:16]
         archive = os.path.join(os.path.dirname(state_path), "archive")
+        if non_git and os.path.islink(archive):
+            return False
         os.makedirs(archive, exist_ok=True)
         saved = os.path.join(archive, f"state-{name}-{original.st_ino:x}-{digest}.json")
         try:
@@ -147,7 +179,7 @@ def preflight(cwd, new_task=None):
     blocked, ok = [], []
     top = toplevel(cwd)
     if not top:
-        print(f"BLOCKED not a git repository: {cwd} → cd into the project repo and rerun /pipeline")
+        print(f"BLOCKED not a git repository: {cwd} → cd into the project repo, or explicitly select the authorized non-Git project with --workspace PATH")
         return 3
     root = main_root(cwd) or top
     ok.append(f"root={root}")
@@ -290,6 +322,300 @@ ARTIFACT = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cac
                       r"\.DS_Store|htmlcov|\.coverage|\.next|\.turbo|\.pipeline)(/|$)|\.py[co]$")
 
 
+# ------------------------------------------------------------ non-Git mode
+MAX_WORKSPACE_BYTES = 256 * 1024 * 1024
+MAX_WORKSPACE_FILES = 10000
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def non_git_state_dir(root):
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    parent = os.path.realpath(state_home)
+    return os.path.join(parent, "pipeline", "workspaces", digest(root.encode()))
+
+
+def manifest_bytes(manifest):
+    return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+
+
+def regular_bytes(path, limit=MAX_WORKSPACE_BYTES):
+    """Read a bounded regular file, without following a symlink or blocking on a FIFO."""
+    if os.path.realpath(path) != path:
+        raise ValueError(f"symlink in file path: {path}")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        before = os.fstat(f.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            raise ValueError(f"not a regular file within workspace size limit: {path}")
+        data = f.read(before.st_size + 1)
+        after = os.fstat(f.fileno())
+        if len(data) > limit or len(data) != before.st_size or before.st_mtime_ns != after.st_mtime_ns:
+            raise ValueError(f"file changed during scan or exceeded size limit: {path}")
+        return data, stat.S_IMODE(before.st_mode)
+
+
+def scan_workspace(root, backup=None, targets=None):
+    """Snapshot project files, skipping known build artefacts; never traverse symlinks."""
+    manifest, total = {}, 0
+
+    def record(rel, path):
+        nonlocal total
+        if os.path.islink(path):
+            manifest[rel] = {"link": os.readlink(path)}
+        else:
+            data, mode = regular_bytes(path, MAX_WORKSPACE_BYTES - total)
+            total += len(data)
+            manifest[rel] = {"sha": digest(data), "mode": mode}
+            if backup is not None:
+                dest = os.path.join(backup, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with open(dest, "xb") as f:
+                    f.write(data)
+        if len(manifest) > MAX_WORKSPACE_FILES:
+            raise ValueError("workspace exceeds file-count limit")
+
+    if targets is not None:
+        for rel in targets:
+            path = os.path.join(root, rel)
+            parent = os.path.dirname(path)
+            if os.path.realpath(parent) != parent or os.path.islink(path):
+                raise ValueError(f"targeted scope cannot contain symlinks: {rel}")
+            while parent != root:
+                if os.path.lexists(os.path.join(parent, ".git")):
+                    raise ValueError(f"target is inside nested Git workspace: {rel}")
+                parent = os.path.dirname(parent)
+            if os.path.lexists(path):
+                record(rel, path)
+        return manifest
+
+    def fail(exc):
+        raise exc
+
+    for directory, dirs, files in os.walk(root, onerror=fail, followlinks=False):
+        if os.path.realpath(directory) != directory:
+            raise ValueError(f"directory changed during scan: {directory}")
+        for name in dirs[:] + files:
+            path = os.path.join(directory, name)
+            rel = os.path.relpath(path, root)
+            if name == ".git":
+                raise ValueError(f"nested Git workspace: {rel}")
+            if ARTIFACT.search(rel):
+                if name in dirs:
+                    dirs.remove(name)
+                continue
+            if os.path.islink(path):
+                if name in dirs:
+                    dirs.remove(name)
+                record(rel, path)
+            elif name in files:
+                record(rel, path)
+    return manifest
+
+
+def checked_baseline(st, root):
+    run_dir = os.path.join(non_git_state_dir(root), "runs", st["run_id"])
+    raw, _ = regular_bytes(os.path.join(run_dir, "manifest.json"))
+    if digest(raw) != st.get("baseline_sha"):
+        raise ValueError("baseline manifest missing or changed")
+    saved = json.loads(raw)
+    if saved["targets"] != st.get("targets"):
+        raise ValueError("targeted file list changed since baseline")
+    baseline = saved["files"]
+    backup = os.path.join(run_dir, "baseline")
+    for rel, meta in baseline.items():
+        if "sha" in meta:
+            data, _ = regular_bytes(os.path.join(backup, rel))
+            if digest(data) != meta["sha"]:
+                raise ValueError(f"baseline backup changed: {rel}")
+    return baseline, backup
+
+
+def normalize_targets(targets):
+    if targets is None:
+        return None
+    files = set()
+    for path in targets:
+        rel = os.path.normpath(path)
+        if (os.path.isabs(path) or rel in (".", "..") or rel.startswith("../")
+                or ".git" in rel.split(os.sep) or ARTIFACT.search(rel)
+                or any(c in rel for c in "*?[]")):
+            raise ValueError(f"target must be an exact project-relative file, not an ignored path or glob: {path}")
+        files.add(rel)
+    if not files or len(files) > MAX_WORKSPACE_FILES:
+        raise ValueError("targeted scope must contain 1–10000 exact file paths")
+    return sorted(files)
+
+
+def preflight_non_git(cwd, workspace, new_task, targets=None):
+    root = os.path.realpath(workspace)
+    home = os.path.realpath(os.path.expanduser("~"))
+    try:
+        if (not os.path.isabs(workspace) or root != os.path.realpath(cwd)
+                or os.path.commonpath([root, home]) == root or not os.path.isdir(root)):
+            raise ValueError("use the absolute path of the named project as the current directory, not home or an ancestor")
+        # Refuse Git, even a broken repository for which rev-parse failed.
+        ancestor = root
+        while True:
+            if os.path.lexists(os.path.join(ancestor, ".git")):
+                raise ValueError("workspace is inside Git; use ordinary preflight")
+            parent = os.path.dirname(ancestor)
+            if parent == ancestor:
+                break
+            ancestor = parent
+        if toplevel(root):
+            raise ValueError("workspace is inside Git; use ordinary preflight")
+        sid = (os.environ.get("PIPELINE_SESSION_ID")
+               or os.environ.get("CLAUDE_CODE_SESSION_ID")
+               or os.environ.get("CODEX_THREAD_ID"))
+        directory = non_git_state_dir(root)
+        path = os.path.join(directory, "state.json")
+        if os.path.realpath(directory) != directory or os.path.commonpath([directory, root]) == root:
+            raise ValueError("state must be in a non-symlinked local directory outside the workspace")
+        if os.path.exists(directory) and (os.stat(directory).st_uid != os.getuid()
+                                         or stat.S_IMODE(os.stat(directory).st_mode) & 0o077):
+            raise ValueError("state directory must be private to the current user (0700)")
+        if new_task is None:
+            if targets is not None:
+                raise ValueError("--scope is only for starting a run; resume uses its saved targets")
+            st, _, _ = non_git_state(root)
+            if not st:
+                raise ValueError("no existing non-Git run; use --new TASK")
+            checked_baseline(st, root)
+        else:
+            targets = normalize_targets(targets)
+            if os.path.lexists(path):
+                previous, _, _ = non_git_state(root)
+                if not previous or previous.get("phase") != "done":
+                    raise ValueError("existing state: resume its run or use another authorized workspace")
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+            runs = os.path.join(directory, "runs")
+            if os.path.islink(runs):
+                raise ValueError("symlinked backups directory")
+            os.makedirs(runs, mode=0o700, exist_ok=True)
+            run_id = uuid.uuid4().hex
+            run_dir = os.path.join(runs, run_id)
+            os.mkdir(run_dir, mode=0o700)
+            claimed = False
+            try:
+                backup = os.path.join(run_dir, "baseline")
+                os.mkdir(backup, mode=0o700)
+                baseline = scan_workspace(root, backup, targets)
+                raw = manifest_bytes({"files": baseline, "targets": targets})
+                with open(os.path.join(run_dir, "manifest.json"), "xb") as f:
+                    f.write(raw)
+                if scan_workspace(root, targets=targets) != baseline:
+                    raise ValueError("workspace changed while taking baseline; retry in a quiet workspace")
+                st = {"task": new_task, "run_id": run_id, "session": sid, "phase": "preflight",
+                      "mode": "non-git", "workspace": root, "baseline_sha": digest(raw), "targets": targets}
+                if targets is not None:
+                    st["scope"] = targets
+                with tempfile.TemporaryDirectory(dir=directory) as probe:
+                    candidate = os.path.join(probe, "state.json")
+                    with open(candidate, "w", encoding="utf-8") as f:
+                        json.dump(st, f)
+                    claimed = publish_new_state(candidate, path, root, non_git=True)
+                if not claimed:
+                    raise ValueError("existing state: another run owns this workspace")
+            finally:
+                if not claimed:
+                    shutil.rmtree(run_dir)
+        print("OK mode=non-git")
+        print(f"OK root={root}")
+        print(f"OK state_dir={directory}")
+        print(f"OK session={sid or 'unknown'} (write the id or null to state.session)")
+        print(f"OK baseline={os.path.join(directory, 'runs', st['run_id'], 'baseline')}")
+        print(f"OK coverage={'targeted (only declared files; out-of-scope detection incomplete)' if st.get('targets') is not None else 'workspace'}")
+        for cmd in verify_candidates(root, non_git=True):
+            print(f"OK verify_candidate={cmd}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"BLOCKED non-Git preflight: {exc}")
+        return 3
+
+
+def non_git_findings(root, st, baseline, backup, current, names):
+    scope = [norm_glob(g, root) for g in (st.get("scope") or [])]
+    arts = st.get("artifacts") or {}
+    allowed = scope + [norm_glob(arts.get(k) or "", root) for k in ("plan", "spec")]
+    findings = [] if scope else ["no_scope state.scope is empty → copy file paths from the plan into state.scope"]
+    for name in sorted(names):
+        if scope and not in_scope(name, allowed):
+            findings.append(f"out_of_scope {name}")
+        before, after = baseline.get(name, {}), current.get(name, {})
+        if "link" in before or "link" in after:
+            findings.append(f"symlink_changed {name}")
+            continue
+        if SNAPSHOT.search(name):
+            findings.append(f"snapshot_changed {name}")
+        if CI_PATH.search(name):
+            findings.append(f"ci_config_changed {name}")
+        old = regular_bytes(os.path.join(backup, name))[0] if before else b""
+        new = regular_bytes(os.path.join(root, name))[0] if after else b""
+        if after and digest(new) != after["sha"]:
+            raise ValueError(f"file changed during review: {name}")
+        try:
+            if len(old) + len(new) > 2 * 1024 * 1024:
+                findings.append(f"large_file_review_required {name}")
+                continue
+            old_lines, new_lines = old.decode().splitlines(), new.decode().splitlines()
+        except UnicodeError:
+            continue  # binary data still participates in scope and freshness
+        is_test = bool(TEST_PATH.search(name))
+        removed = added = 0
+        for op, i, j, k, l in difflib.SequenceMatcher(None, old_lines, new_lines).get_opcodes():
+            if op == "equal":
+                continue
+            for body in new_lines[k:l]:
+                if (is_test and SKIP_IN_TESTS.search(body)) or SUPPRESS_ANY.search(body):
+                    findings.append(f"weakened_check {name}: {body.strip()[:120]}")
+                added += int(is_test and bool(ASSERT.search(body)))
+            removed += sum(int(is_test and bool(ASSERT.search(body))) for body in old_lines[i:j])
+        if removed > added:
+            findings.append(f"assertions_removed {name}: -{removed} +{added}")
+    return findings
+
+
+def diff_guard_non_git(root, st, base, expect_sha):
+    try:
+        if base:
+            raise ValueError("non-Git runs use their saved baseline; omit BASE")
+        baseline, backup = checked_baseline(st, root)
+        scope = [norm_glob(g, root) for g in (st.get("scope") or [])]
+        if any(g in (".", "..") or g.startswith("../") or ARTIFACT.search(g) for g in scope):
+            raise ValueError("state.scope includes an ignored or outside path")
+        targets = st.get("targets")
+        if targets is not None:
+            allowed = set(targets)
+            if any(g not in allowed for g in scope):
+                raise ValueError("state.scope extends outside the targeted baseline")
+            print("OK coverage=targeted (only declared files; out-of-scope detection incomplete)")
+        current = scan_workspace(root, targets=targets)
+        names = {n for n in baseline.keys() | current.keys() if baseline.get(n) != current.get(n)}
+        sha = digest(manifest_bytes({"baseline": st["baseline_sha"], "current": current}))[:16]
+        findings = non_git_findings(root, st, baseline, backup, current, names)
+        print(f"BASE baseline {st['baseline_sha'][:12]}")
+        print(f"TREE {root}")
+        print(f"DIFF_SHA {sha} files={len(names)}")
+        if expect_sha and expect_sha != sha:
+            print(f"BLOCKED stale verify: state.verify.diff_sha={expect_sha} ≠ {sha} → rerun verify.cmd and record the new sha")
+            return 3
+        for name in sorted(names):
+            print("CHANGED", name)
+        for finding in findings:
+            print("FINDING", finding)
+        if not findings:
+            print("OK no findings")
+        if expect_sha:
+            print("OK fresh: files unchanged since verify")
+            return 0
+        return 1 if findings else 0
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"BLOCKED non-Git diff-guard: {exc}")
+        return 3
+
+
 def untracked(top):
     """Untracked files without build artefacts (a run of tests must not look like a scope breach)."""
     out = (git(["ls-files", "--others", "--exclude-standard"], top) or "").splitlines()
@@ -310,6 +636,8 @@ def diff_guard(cwd, base, expect_sha):
     st = st or {}
     top = toplevel(cwd)
     if not top:
+        if st.get("mode") == "non-git":
+            return diff_guard_non_git(root, st, base, expect_sha)
         print("BLOCKED not a git repository")
         return 3
     wt = st.get("worktree")
@@ -402,6 +730,8 @@ def owns_run(st, ev):
     """Session binding: state.session if recorded, else the transcript shows a /pipeline invocation."""
     if st.get("session"):
         return st["session"] == ev.get("session_id")
+    if st.get("mode") == "non-git":
+        return False  # no Git tracking guard; require a session binding
     return transcript_runs_pipeline(ev.get("transcript_path"))
 
 
@@ -431,7 +761,7 @@ def hook(raw):
         guards = {}
     sid = str(ev.get("session_id"))
     g = guards.get(sid, {})
-    head = git(["rev-parse", "HEAD"], cwd)
+    head = None if st.get("mode") == "non-git" else git(["rev-parse", "HEAD"], cwd)
     mark = [st.get("updated"), head]
     run_id = st.get("run_id")
     if g.get("phase") != phase or g.get("run_id") != run_id:
@@ -462,11 +792,29 @@ def main(argv):
         return 2
     cmd, rest = argv[1], argv[2:]
     if cmd == "preflight":
+        if "--workspace" in rest:
+            i = rest.index("--workspace")
+            if i + 1 >= len(rest):
+                return 2
+            workspace = rest[i + 1]
+            rest = rest[:i] + rest[i + 2:]
+            targets = None
+            while "--scope" in rest:
+                i = rest.index("--scope")
+                if i + 1 >= len(rest):
+                    return 2
+                targets = (targets or []) + [rest[i + 1]]
+                rest = rest[:i] + rest[i + 2:]
+            if not rest:
+                return preflight_non_git(os.getcwd(), workspace, None, targets)
+            if len(rest) == 2 and rest[0] == "--new" and rest[1].strip():
+                return preflight_non_git(os.getcwd(), workspace, rest[1], targets)
+            return 2
         if not rest:
             return preflight(os.getcwd())
         if len(rest) == 2 and rest[0] == "--new" and rest[1].strip():
             return preflight(os.getcwd(), rest[1])
-        print("usage: pipeline.py preflight [--new TASK]", file=sys.stderr)
+        print("usage: pipeline.py preflight [--new TASK] [--workspace PATH] [--scope FILE ...]", file=sys.stderr)
         return 2
     if cmd == "diff-guard":
         expect = None
