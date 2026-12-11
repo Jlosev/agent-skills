@@ -240,4 +240,93 @@ setst "$B/.pipeline/state.json" 'phase="execute"'
 out=$(CWD="$B" ev Stop "$TR" | $PY hook)
 check "new run has its own Stop budget even with same session and task" $(echo "$out" | grep -q '"decision": "block"'; echo $?)
 
+# --- explicit non-Git workspace; no repository is created
+export XDG_STATE_HOME="$T/local-state"
+F="$T/plain project"; mkdir -p "$F/tests" "$F/docs"
+printf 'assert 1 == 1\n' > "$F/tests/test_example.py"
+printf 'original\n' > "$F/docs/a.md"
+printf 'check:\n\techo ok\n' > "$F/Makefile"
+out=$(cd "$F" && PIPELINE_SESSION_ID=s1 $PY preflight --workspace "$F" --new plain); rc=$?
+FD=$(echo "$out" | sed -n 's/^OK state_dir=//p')
+check "non-git explicit project → local external state, no .git or .pipeline" $([ "$rc" -eq 0 ] && [[ "$FD" = "$XDG_STATE_HOME/"* ]] && [ -f "$FD/state.json" ] && [ ! -e "$F/.git" ] && [ ! -e "$F/.pipeline" ] && echo "$out" | grep -q 'mode=non-git'; echo $?)
+if [ -f "$FD/state.json" ]; then
+  FS="$FD/state.json"
+  run=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "$FS")
+  backup="$FD/runs/$run/baseline/docs/a.md"
+  check "non-git baseline keeps original bytes" $(cmp -s "$backup" "$F/docs/a.md"; echo $?)
+  out=$(cd "$F" && $PY preflight --workspace "$F" --new competing); rc=$?
+  check "non-git busy workspace refuses competing run" $([ "$rc" -eq 3 ]; echo $?)
+  setst "$FS" 'scope=["docs/a.md","tests/**"]' 'phase="execute"'
+  out=$(cd "$F" && $PY preflight --workspace "$F"); rc=$?
+  check "non-git resume preserves task and baseline" $([ "$rc" -eq 0 ] && cmp -s "$backup" "$F/docs/a.md"; echo $?)
+  printf 'edited\n' > "$F/docs/a.md"
+  out=$(cd "$F" && $PY diff-guard); rc=$?
+  check "non-git scoped change passes file guard" $([ "$rc" -eq 0 ] && echo "$out" | grep -q '^DIFF_SHA '; echo $?)
+  sha=$(echo "$out" | awk '/^DIFF_SHA/{print $2}')
+  out=$(cd "$F" && $PY diff-guard --expect-sha "$sha"); rc=$?
+  check "non-git fresh fingerprint passes" $([ "$rc" -eq 0 ]; echo $?)
+  printf 'further edit\n' >> "$F/docs/a.md"
+  out=$(cd "$F" && $PY diff-guard --expect-sha "$sha"); rc=$?
+  check "non-git stale fingerprint blocks" $([ "$rc" -eq 3 ]; echo $?)
+  printf 'new\n' > "$F/docs/outside.md"
+  out=$(cd "$F" && $PY diff-guard); rc=$?
+  check "non-git out-of-scope new file detected" $([ "$rc" -eq 1 ] && echo "$out" | grep -q 'out_of_scope docs/outside.md'; echo $?)
+  rm "$F/docs/outside.md" "$F/tests/test_example.py"
+  out=$(cd "$F" && $PY diff-guard); rc=$?
+  check "non-git deleted assertion detected" $([ "$rc" -eq 1 ] && echo "$out" | grep -q 'assertions_removed tests/test_example.py'; echo $?)
+  out=$(CWD="$F" SID=s1 ev Stop "$TR0" | $PY hook)
+  check "non-git hook resumes its owning session" $(echo "$out" | grep -q '"decision": "block"'; echo $?)
+  out=$(CWD="$F" SID=other ev Stop "$TR" | $PY hook)
+  check "non-git hook ignores other session" $([ -z "$out" ]; echo $?)
+  setst "$FS" 'phase="done"'
+  out=$(cd "$F" && PIPELINE_SESSION_ID=two $PY preflight --workspace "$F" --new next); rc=$?
+  check "non-git finished state archived, old backup retained" $([ "$rc" -eq 0 ] && [ -f "$backup" ] && [ -n "$(ls "$FD/archive/" 2>/dev/null)" ]; echo $?)
+fi
+out=$(cd "$T" && $PY preflight --workspace "$F" --new unrelated); rc=$?
+check "non-git rejects unrelated cwd" $([ "$rc" -eq 3 ] && [ ! -e "$T/.pipeline" ]; echo $?)
+out=$(cd "$R" && $PY preflight --workspace "$R" --new incorrect); rc=$?
+check "explicit non-git mode refuses Git checkout" $([ "$rc" -eq 3 ]; echo $?)
+P="$T/symlink-state"; mkdir "$P"
+key=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$P")
+mkdir -p "$XDG_STATE_HOME/pipeline/workspaces"; ln -s "$FD" "$XDG_STATE_HOME/pipeline/workspaces/$key"
+out=$(cd "$P" && $PY preflight --workspace "$P" --new foreign); rc=$?
+check "non-git refuses symlinked state directory" $([ "$rc" -eq 3 ]; echo $?)
+
+G="$T/large"; mkdir -p "$G/docs"; printf 'target\n' > "$G/docs/target.md"
+out=$(cd "$G" && HOME="$G" $PY preflight --workspace "$G" --new home); rc=$?
+check "non-git refuses blanket home directory" $([ "$rc" -eq 3 ]; echo $?)
+ln -s "$F/docs" "$G/linked"
+out=$(cd "$G" && $PY preflight --workspace "$G" --scope linked/a.md --new symlink); rc=$?
+check "targeted preflight refuses symlinked ancestor" $([ "$rc" -eq 3 ]; echo $?)
+# Sparse file exceeds the full-workspace byte limit; targeted preflight must not read it.
+python3 -I -c 'import sys; f=open(sys.argv[1], "wb"); f.truncate(300*1024*1024); f.close()' "$G/unrelated"
+out=$(cd "$G" && PIPELINE_SESSION_ID=large $PY preflight --workspace "$G" --scope docs/target.md --scope docs/new.md --new targeted); rc=$?
+GD=$(echo "$out" | sed -n 's/^OK state_dir=//p')
+check "targeted non-git preflight avoids large unrelated file and records coverage" $([ "$rc" -eq 0 ] && [ ! -e "$G/.pipeline" ] && echo "$out" | grep -q 'coverage=targeted' && [ -f "$GD/state.json" ]; echo $?)
+if [ -f "$GD/state.json" ]; then
+  GS="$GD/state.json"
+  run=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["run_id"])' "$GS")
+  check "targeted baseline copies only declared original" $(cmp -s "$GD/runs/$run/baseline/docs/target.md" "$G/docs/target.md" && [ ! -e "$GD/runs/$run/baseline/unrelated" ]; echo $?)
+  setst "$GS" 'phase="execute"'
+  printf 'edited\n' > "$G/docs/target.md"
+  printf 'created\n' > "$G/docs/new.md"
+  out=$(cd "$G" && $PY diff-guard); rc=$?
+  check "targeted guard checks modified and newly created declared files, reports partial coverage" $([ "$rc" -eq 0 ] && echo "$out" | grep -q '^CHANGED docs/new.md' && echo "$out" | grep -q 'coverage=targeted'; echo $?)
+  setst "$GS" 'scope=["docs/target.md","docs/new.md","unrelated"]'
+  out=$(cd "$G" && $PY diff-guard); rc=$?
+  check "targeted guard blocks expansion beyond baseline" $([ "$rc" -eq 3 ]; echo $?)
+  setst "$GS" 'scope=["docs/target.md","docs/new.md"]'
+  printf 'corrupt\n' > "$GD/runs/$run/baseline/docs/target.md"
+  out=$(cd "$G" && $PY diff-guard); rc=$?
+  check "non-git guard blocks modified baseline backup" $([ "$rc" -eq 3 ] && echo "$out" | grep -q 'baseline backup changed'; echo $?)
+fi
+
+U="$T/claim"; mkdir "$U"; echo file > "$U/a"
+(cd "$U" && PIPELINE_SESSION_ID=one $PY preflight --workspace "$U" --new first > "$T/claim-one") & first=$!
+(cd "$U" && PIPELINE_SESSION_ID=two $PY preflight --workspace "$U" --new second > "$T/claim-two") & second=$!
+wait "$first"; a=$?
+wait "$second"; b=$?
+UD=$(cat "$T/claim-one" "$T/claim-two" | sed -n 's/^OK state_dir=//p')
+check "parallel non-git start allows one owner and removes losing baseline" $({ [ "$a:$b" = "0:3" ] || [ "$a:$b" = "3:0" ]; } && [ "$(find "$UD/runs" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1 ]; echo $?)
+
 echo "---"; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
