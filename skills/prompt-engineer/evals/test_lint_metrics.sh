@@ -7,9 +7,27 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/prompt-engineer-metrics.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 target="$tmp/Downloads with spaces/SKILL.md"
 mkdir -p "$(dirname "$target")" "$tmp/isolated"
-cp "$skill_dir/evals/fixtures/wall-of-text/SKILL.md" "$target"
+cp "$skill_dir/evals/fixtures/wall-of-text/SKILL.md.in" "$target"
 cp "$lint" "$tmp/isolated/lint_metrics.sh"
 printf '\377\n' > "$tmp/invalid-utf8.md"
+
+python3 - "$skill_dir" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+entries = list(root.rglob("SKILL.md"))
+assert entries == [root / "SKILL.md"], entries
+for case in json.loads((root / "evals/evals.json").read_text())["evals"]:
+    for item in case["files"]:
+        prefix = "skills/prompt-engineer/"
+        assert item.startswith(prefix), item
+        path = root / item[len(prefix):]
+        assert path.is_file(), item
+        if path.name == "SKILL.md.in" and "fixtures/" in case["prompt"]:
+            assert item in case["prompt"], case["name"]
+PYTHON
 
 assert_failure() {
   local scenario=$1

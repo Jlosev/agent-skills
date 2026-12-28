@@ -10,11 +10,11 @@
 | workspace | `preflight --workspace "/absolute/project/path" --new task` | baseline всех файлов кроме стандартных кэшей и артефактов (см. `ARTIFACT` в helper) |
 | targeted | та же команда с `--scope path/to/file` для каждого существующего или нового файла | baseline только явно перечисленных файлов; подходит для большого, синхронизируемого или чувствительного workspace |
 
-Пример: в синхронизируемом проекте нужно изменить один конфиг и создать инструкцию. Команда:
+Укажи в `PIPELINE_SKILL_DIR` абсолютный путь к установленной папке скилла, содержащей SKILL.md. Пример: в синхронизируемом проекте нужно изменить один конфиг и создать инструкцию. Команда:
 
 ```sh
 cd "/absolute/project/path"
-python3 -I ~/.agents/skills/pipeline/scripts/pipeline.py preflight \
+python3 -I "$PIPELINE_SKILL_DIR/scripts/pipeline.py" preflight \
   --workspace "$PWD" --new correct-config \
   --scope config/settings.json --scope docs/instructions.md
 ```

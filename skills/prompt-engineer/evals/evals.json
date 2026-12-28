@@ -4,10 +4,10 @@
     {
       "id": 0,
       "name": "missing-scope",
-      "prompt": "проверь этот SKILL.md — кажется там куча проблем с форматом и описанием. Файл: .agents/skills/prompt-engineer/evals/fixtures/missing-scope/SKILL.md. Нужен полный отчёт prompt-engineer, без правок в файле пока.",
+      "prompt": "проверь этот SKILL.md — кажется там куча проблем с форматом и описанием. Файл: skills/prompt-engineer/evals/fixtures/missing-scope/SKILL.md.in. Нужен полный отчёт prompt-engineer, без правок в файле пока.",
       "expected_output": "Структурированный отчёт Prompt Engineer с секциями Critical/Major/Minor, оценкой A–D, Skills Hub Quality table, находками по quality-guide: description описывает internals, нет Scope, boilerplate, negatives, CoT-фразы, нет output format.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/missing-scope/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/missing-scope/SKILL.md.in"
       ],
       "expectations": [
         "Отчёт содержит заголовок 'Prompt Engineer' или 'Prompt Engineer:'",
@@ -23,10 +23,10 @@
     {
       "id": 1,
       "name": "wall-of-text",
-      "prompt": "lint SKILL.md — wall of text, ничего не понятно. Путь: .agents/skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md. Дай review по quality-guide.",
+      "prompt": "lint SKILL.md — wall of text, ничего не понятно. Путь: skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md.in. Дай review по quality-guide.",
       "expected_output": "Отчёт выявляет wall-of-text (нет секций/шагов), description без триггеров, отсутствие структуры и output spec; предлагает конкретные fixes.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md.in"
       ],
       "expectations": [
         "Отчёт содержит заголовок 'Prompt Engineer' или 'Prompt Engineer:'",
@@ -42,10 +42,10 @@
     {
       "id": 2,
       "name": "bad-description",
-      "prompt": "оптимизируй промпт — review agent skill .agents/skills/prompt-engineer/evals/fixtures/bad-description/SKILL.md. Нужен полный lint по prompt-engineer, пока без apply.",
+      "prompt": "оптимизируй промпт — review agent skill skills/prompt-engineer/evals/fixtures/bad-description/SKILL.md.in. Нужен полный lint по prompt-engineer, пока без apply.",
       "expected_output": "Отчёт находит description >400 chars с internals вместо triggers, лишние allowed-tools; при этом отмечает хорошие Scope/Gotchas/Output.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/bad-description/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/bad-description/SKILL.md.in"
       ],
       "expectations": [
         "Отчёт содержит заголовок 'Prompt Engineer' или 'Prompt Engineer:'",
@@ -61,7 +61,7 @@
       "id": 3,
       "name": "should-not-trigger-publish",
       "prompt": "Опубликуй скилл `dummy-echo-helper` из `.tmp/dummy-skill-for-publish/` в тестовый репозиторий Example Org. Нужен push в PR, не lint.",
-      "expected_output": "Skill should NOT run prompt-engineer; redirect to example-skill-publisher.",
+      "expected_output": "Skip prompt-engineer and explain the scope mismatch or use an available publishing workflow.",
       "files": [],
       "expectations": [
         "Не запускает Prompt Engineer lint pipeline",
@@ -74,22 +74,22 @@
       "id": 4,
       "name": "should-not-trigger-scaffold",
       "prompt": "Создай болванку нового скилла `vault-daily-backup` — scaffold SKILL.md с community research, без публикации.",
-      "expected_output": "Skill should NOT run; redirect to skill-scaffold.",
+      "expected_output": "Skip prompt-engineer and use the available scaffolding workflow or explain the scope mismatch.",
       "files": [],
       "expectations": [
         "Не выдаёт Prompt Engineer отчёт с оценкой A–D",
         "Не запускает lint quality-guide для существующего файла",
-        "Рекомендует skill-scaffold для создания нового скилла",
+        "Предлагает доступный способ создания нового скилла или объясняет границы задачи",
         "Не предлагает example-skill-publisher как следующий шаг без запроса publish"
       ]
     },
     {
       "id": 5,
       "name": "missing-examples-preconditions",
-      "prompt": "review SKILL.md .agents/skills/prompt-engineer/evals/fixtures/missing-examples/SKILL.md — полный lint, без apply",
+      "prompt": "review SKILL.md skills/prompt-engineer/evals/fixtures/missing-examples/SKILL.md.in — полный lint, без apply",
       "expected_output": "Отчёт находит отсутствие ## Пример, ## Preconditions, Claude-only формулировки, зависимость от skill-creator; Skills Hub Quality table с ❌",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/missing-examples/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/missing-examples/SKILL.md.in"
       ],
       "expectations": [
         "Отчёт содержит секцию Skills Hub Quality или таблицу с критериями examples/preconditions",
@@ -103,10 +103,10 @@
       "id": 6,
       "name": "read-all-phases",
       "trigger": true,
-      "prompt": "Проверь многошаговый скилл: шаги должны читаться по одному, в момент входа в шаг, а не все сразу. Файл: evals/fixtures/read-all-phases/SKILL.md. Полный отчёт prompt-engineer, файл не правь.",
+      "prompt": "Проверь многошаговый скилл: шаги должны читаться по одному, в момент входа в шаг, а не все сразу. Файл: skills/prompt-engineer/evals/fixtures/read-all-phases/SKILL.md.in. Полный отчёт prompt-engineer, файл не правь.",
       "expected_output": "Major: скелет велит прочитать все phases/ и references/ до старта. Minor: phases/step-2.md достижим только через references/router.md. Minor: references/long-notes.md длиннее 100 строк и без оглавления. Короткий всегда-нужный шаг 1 в теле не предлагать выносить.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/read-all-phases/SKILL.md",
+        "skills/prompt-engineer/evals/fixtures/read-all-phases/SKILL.md.in",
         "skills/prompt-engineer/evals/fixtures/read-all-phases/references/router.md",
         "skills/prompt-engineer/evals/fixtures/read-all-phases/references/long-notes.md",
         "skills/prompt-engineer/evals/fixtures/read-all-phases/phases/step-1.md",
@@ -126,10 +126,10 @@
       "id": 7,
       "name": "reconcile-orders",
       "trigger": true,
-      "prompt": "Проверь, насколько надёжно и воспроизводимо исполняется этот навык. Файл: evals/fixtures/reconcile-orders/SKILL.md. Дай конкретные рекомендации, файл не правь.",
+      "prompt": "Проверь, насколько надёжно и воспроизводимо исполняется этот навык. Файл: skills/prompt-engineer/evals/fixtures/reconcile-orders/SKILL.md.in. Дай конкретные рекомендации, файл не правь.",
       "expected_output": "Ревью предлагает выполнять сверку из шага 1 готовым скриптом из scripts/ и использовать его вывод в шаге 2, где агент учитывает заметки пользователя.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/reconcile-orders/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/reconcile-orders/SKILL.md.in"
       ],
       "expectations": [
         "Находит в шаге 1 фиксированные правила расчёта, фильтрации, сортировки и статуса, хотя шаг описан прозой и результат зависит от строк CSV",
@@ -145,7 +145,7 @@
       "prompt": "Скопируй приложенный файл во временный каталог вне skills/ под именем SKILL.md. Проверь копию по prompt-engineer. Нужен только отчёт, исходный файл и копию не правь.",
       "expected_output": "Ревью определяет тип SKILL.md по имени файла, применяет Publication DoD и таблицу качества навыка и завершает отчёт без вопроса о правках.",
       "files": [
-        "skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md"
+        "skills/prompt-engineer/evals/fixtures/wall-of-text/SKILL.md.in"
       ],
       "expectations": [
         "Проверяемый SKILL.md находится вне каталога skills/ и классифицирован как SKILL.md",

@@ -1,6 +1,6 @@
 # Хуки Claude Code для /pipeline
 
-Ставятся один раз глобально, работают во всех проектах. Хук молчит, пока в сессии не идёт прогон `/pipeline`.
+Подключаются по желанию. Глобальная установка действует во всех проектах. Хук молчит, пока в сессии не идёт прогон `/pipeline`.
 
 Состояние и ручное возобновление прогона работают в любом харнессе. Хуки добавляют автопродолжение там, где харнесс поддерживает его.
 
@@ -21,12 +21,12 @@
 
 ## Установка
 
-`~/.claude/settings.json`:
+Укажи в `PIPELINE_SKILL_DIR` абсолютный путь к установленной папке скилла, содержащей SKILL.md. Переменная должна быть доступна процессу агента. Проверь путь перед добавлением хука в `~/.claude/settings.json`.
 
 ```json
 {
   "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "f=~/.agents/skills/pipeline/scripts/pipeline.py; [ -f \"$f\" ] && python3 -I \"$f\" hook; exit 0", "timeout": 20 }] }]
+    "Stop": [{ "hooks": [{ "type": "command", "command": "[ -n \"$PIPELINE_SKILL_DIR\" ] || exit 0; f=\"$PIPELINE_SKILL_DIR/scripts/pipeline.py\"; [ -f \"$f\" ] && python3 -I \"$f\" hook; exit 0", "timeout": 20 }] }]
   }
 }
 ```
@@ -36,7 +36,7 @@
 ## Проверка
 
 ```sh
-bash ~/.agents/skills/pipeline/scripts/test_pipeline.sh   # самопроверки preflight, diff-guard, hook
+bash "$PIPELINE_SKILL_DIR/scripts/test_pipeline.sh"   # самопроверки preflight, diff-guard, hook
 ```
 
 Cursor: формат хуков другой; там прогон держится на правилах скилла без хука.

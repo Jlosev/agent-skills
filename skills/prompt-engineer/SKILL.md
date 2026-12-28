@@ -6,11 +6,11 @@ description: >
   Not for scaffolding a new skill from scratch, chat-prompt optimization, or model-specific prompt research.
 metadata:
   scope: public
-  author: eplosev
-  version: "1.3.1"
+  author: Jlosev
+  version: "1.3.2"
   tags: "skill-dev,prompt-engineering,lint"
 created: 2026-09-03
-updated: 2026-11-28
+updated: 2026-12-28
 user-invocable: true
 ---
 
@@ -28,9 +28,10 @@ Fallback: общие принципы и антипаттерны из рубр�
 
 ## Preconditions
 
-- [ ] Target file path from `$ARGUMENTS`. Нет пути → спроси в чат, не угадывай файл.
+- [ ] Target file path from the request or `$ARGUMENTS`. Нет пути → спроси в чат, не угадывай файл.
 - [ ] Открой целевой файл. Если путь ведёт не к файлу или чтение недоступно, сообщи причину и запроси доступный файл.
 - [ ] Открой `references/quality-guide.md`. Если рубрика недоступна, сообщи причину и остановись.
+- [ ] Для автоматических метрик нужны Bash и Python 3. Если их нет, проверь вручную по рубрике и укажи ограничение.
 - [ ] Если вызов из factory – только после validation checkpoint оркестратора.
 
 ## Algorithm
@@ -41,7 +42,7 @@ Use the first matching row.
 
 | Signal | Type |
 | --- | --- |
-| Filename `SKILL.md`, anywhere and with any frontmatter | SKILL.md |
+| Filename `SKILL.md` or test template `SKILL.md.in`, anywhere and with any frontmatter | SKILL.md |
 | Filename `CLAUDE.md` | CLAUDE.md |
 | `skills/` + `name`/`description` | SKILL.md |
 | `agents/` + `name`/`tools` | Agent |

@@ -7,5 +7,5 @@ node_modules/
 *.pyc
 __pycache__/
 
-# Прогоны оценки скиллов – вне репозитория (~/Projects/jlosev-agent-skills-evals)
+# Keep evaluation workspaces outside release packages.
 *-workspace/

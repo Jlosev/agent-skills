@@ -1,16 +1,16 @@
 # agent-skills
 
-Personal portable agent skills.
+Portable agent skills. Install the packages you need and keep your own project rules.
 
 ## Install
 
-**My skills**
+**Skills in this repository**
 
 ```bash
 npx skills add Jlosev/agent-skills -g -y
 ```
 
-**Community I use**
+**Optional community tools**
 
 ```bash
 npx skills add kepano/obsidian-skills -g -y
@@ -18,7 +18,7 @@ npx skills add obra/superpowers -g -y
 npx skills add vercel-labs/skills -g -y -s find-skills
 npx skills add incubyte/ai-plugins -g -y -s product-discovery
 npx skills add derrickgong87/product-idea-excavator -g -y
-npx skills add mattpocock/skills -g -y -s grill-me
+npx skills add mattpocock/skills -g -y -s grill-me -s grilling
 git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/.claude/skills/gstack && cd ~/.claude/skills/gstack && ./setup
 ```
 
@@ -35,7 +35,21 @@ Catalog: [skills.sh/jlosev/agent-skills](https://skills.sh/jlosev/agent-skills).
 | `prompt-engineer` | Lint/review agent instruction files (SKILL.md, agent, CLAUDE.md, protocol); not scaffold or chat-prompt |
 | `local-llm` | Fail-closed structured complete on a local LM Studio model (Shell, not Task) |
 | `herdr-update` | Herdr update review: patch notes since the last review vs your mod clones, own mods, keys and settings; merge clones, swap custom code for shipped features, recommend what fits how you work |
-| `pipeline` | Orchestrate preflight → brainstorm → plan → review → SDD → verify gate → rebase/finish; on-disk state, resume, Stop hook keeps the run going |
+| `pipeline` | Choose a development workflow by scope and risk. Resume multi-step tasks from disk. |
+
+## Pipeline routing
+
+Invoke `/pipeline` for one task. To enable automatic routing, add this optional rule to your project or user instructions where your agent reads them.
+
+> Before planning or editing an authorized development task, use the installed pipeline skill. Include small fixes, tests, builds and automation. Resume the current run instead of starting another. Skip read-only requests, planning without implementation and delegated steps. Preserve project restrictions and permissions.
+
+Small reversible changes use S. New behavior starts at M. Migrations, access control and cross-system changes require L even for a one-line patch. Split XL milestones into independently verifiable tasks. See the [routing examples](skills/pipeline/evals/routing.md).
+
+The full workflow needs Python 3 and Git for repositories. Superpowers and gstack are optional. The [Stop hook](skills/pipeline/references/hooks.md) is optional and only resumes active runs. The [prompt-engineer](skills/prompt-engineer/SKILL.md) metrics use Bash and Python 3.
+
+## Publishing
+
+Follow [the release checklist](AGENTS.md) before sharing changes. It covers privacy, review of outgoing commits, portability and clean installation.
 
 ## LICENSE
 
