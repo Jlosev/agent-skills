@@ -2,6 +2,8 @@
 
 Portable agent skills. Install the packages you need and keep your own project rules.
 
+[Change history · merged pull requests](https://github.com/Jlosev/agent-skills/pulls?q=is%3Apr+is%3Amerged)
+
 ## Install
 
 **Skills in this repository**
@@ -47,9 +49,13 @@ Small reversible changes use S. New behavior starts at M. Migrations, access con
 
 The full workflow needs Python 3 and Git for repositories. Superpowers and gstack are optional. The [Stop hook](skills/pipeline/references/hooks.md) is optional and only resumes active runs. The [prompt-engineer](skills/prompt-engineer/SKILL.md) metrics use Bash and Python 3.
 
+## Reviewing skill instructions
+
+Use `prompt-engineer` to review an existing SKILL.md. The bundled evaluation examples use `SKILL.md.in` so agents discover only the installed skill. If you run the [evaluation cases](skills/prompt-engineer/evals/evals.json) yourself, resolve their file paths from the repository root.
+
 ## Publishing
 
-Follow [the release checklist](AGENTS.md) before sharing changes. It covers privacy, review of outgoing commits, portability and clean installation.
+Submit every change to `main` through a pull request. Include the affected versions, user impact and test results. Follow [the release checklist](AGENTS.md) before sharing changes. It covers privacy, review of outgoing commits, portability and clean installation.
 
 ## LICENSE
 
