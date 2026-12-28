@@ -12,7 +12,9 @@ Every change to `main` goes through a pull request, including documentation, fix
 
 1. Fetch `origin/main`, create a topic branch and run the checks below before pushing that branch.
 2. Open a PR targeting `main`. Write the title and description in English. Name the affected skills and versions when applicable. Explain what changed, why it matters, any migration steps, and which checks passed or were skipped. Review the title and body for private information before posting.
-3. Keep the description current as the diff changes. Merge through GitHub only with authorization and after the required checks pass. A request to open a PR ends with the PR link.
+3. Keep the description current. Review the final diff yourself and run the checks below. If the head or base changes, review the new diff and repeat the checks.
+4. For a PR you opened on the maintainer’s behalf in this repository, squash-merge the reviewed revision through GitHub as soon as all required checks pass. No separate confirmation is needed. Respect branch protections. Leave drafts, external contributions and PRs explicitly held for review open.
+5. Verify the merge on `main` and report the PR link and merge commit. If a check fails or a conflict remains, keep the PR open and report what blocked the merge.
 
 [Merged pull requests](https://github.com/Jlosev/agent-skills/pulls?q=is%3Apr+is%3Amerged) are the public change history. Do not maintain a separate changelog. When documenting a previously published change, link its original diff and distinguish it from the new changes under review.
 
